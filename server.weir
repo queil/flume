@@ -1,0 +1,5 @@
+#!/usr/bin/env weir
+
+import "flume-http.weir"
+
+FlumeHttp.serve ()

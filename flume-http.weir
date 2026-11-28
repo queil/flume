@@ -1,0 +1,30 @@
+module FlumeHttp
+
+import "flume.weir"
+
+type ServerEnv = {
+    [<Default "loopback">]
+    FLUME_BIND: string
+    [<Default 7017>]
+    FLUME_PORT: int
+}
+
+let serve: unit -> unit
+
+let serve () =
+    let env = Env.load ServerEnv
+    let app rq =
+        match rq.method, rq.path with
+        | Post, Regex @"^/topic/([^/]+)$" topic ->
+            Log.debug $"Publishing message to: {topic}"
+            let topic = Flume.ensureTopic topic
+            Flume.pub topic rq.body
+            Reply.empty 201
+        | Get, "/health" -> Reply.empty 200
+        | _ -> Reply.empty 404
+
+    Flume.init ()
+
+    within serve flume bind=env.FLUME_BIND port=env.FLUME_PORT handler=app
+        print $"Flume serving at: {flume |> Server.port}"
+    until stopped

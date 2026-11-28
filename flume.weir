@@ -1,0 +1,90 @@
+module
+
+type Message = {
+    id: Uuid
+    [<Iso8601>]
+    at: Instant
+    payload: string
+}
+
+type Topic = {
+    /// topic file absolute path
+    path: string
+}
+
+type Cursor = {
+    read: unit -> Size
+    write: Size -> unit
+}
+
+type Subscription = {
+    name: string
+    cursor: Cursor
+}
+
+let dataDir = ".flume" |> Path.under (Path.stateHome())
+let topicsDir = "topics" |> Path.under dataDir
+let subsDir = "subs" |> Path.under dataDir
+
+/// initializes flume directories
+let init : unit -> unit
+
+let init () =
+    Dir.create dataDir
+    Dir.create topicsDir
+    Dir.create subsDir
+
+let ensureTopic: string -> Topic
+
+let ensureTopic name =
+    let topic = { path = $"{name}.jsonl" |> Path.toName |> Path.under topicsDir }
+    if not (File.exists topic.path) then
+        [] |> File.writeAtomic topic.path
+    topic
+
+let ensureSub name =
+    let path = $"{name}.cursor" |> Path.toName |> Path.under subsDir
+    let sub = {
+        name = path
+        cursor =
+        {
+            read = fun () -> File.read path |> Seq.exactlyOne |> Str.toInt |> Size.bytes
+            write = fun new ->
+                let newOffset = new |> Size.toBytes
+                Log.debug $"Writing offset {newOffset} to {path}"
+                [$"{newOffset}"] |> File.writeAtomic path
+                Log.debug $"Wrote offset {newOffset} to {path}"
+        }
+    }
+
+    if not (File.exists sub.name) then
+        0B |> sub.cursor.write
+    sub
+
+/// publishes message to a topic
+let pub: Topic -> string -> unit
+
+let pub topic payload =
+    let msg =
+        Message {
+            id = Uuid.v7()
+            at = Instant.now()
+            payload = payload
+        }
+    Log.debug $"Appending message {msg.id} to topic: {topic.path}"
+    msg |> to json |> File.append topic.path
+    Log.debug $"Appended message {msg.id} to topic: {topic.path}"
+
+/// subscribes to a topic with a specified handler
+let sub: string -> Topic -> (Message -> unit) -> unit
+
+let sub name topic handle =
+    let sub = ensureSub name
+
+    repeat interval=300ms
+        let offset = sub.cursor.read()
+        match topic.path |> File.readFrom offset with
+        | { lines = [] } -> ()
+        | { lines = lines; next = nextOffset} ->
+            for msg in lines |> from jsonl Message do handle msg
+            nextOffset |> sub.cursor.write

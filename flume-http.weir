@@ -21,6 +21,19 @@ let serve () =
             Flume.pub topic rq.body
             Reply.empty 201
         | Get, "/health" -> Reply.empty 200
+        | Get, "/" -> 
+            <<<
+                <html>
+                    <head>
+                        <title>Flume pub/sub v0</title>
+                    <head/>
+                    <body>
+                        <h1>Flume pub/sub</h1>
+                    </body>
+                </html>
+            |> Str.join ""
+            |> Reply.html 200
+            
         | _ -> Reply.empty 404
 
     Flume.init ()

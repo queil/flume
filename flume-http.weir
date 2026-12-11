@@ -16,15 +16,13 @@ let serve () =
     let app rq =
         match rq.method, rq.path with
         | Post, Regex @"^/topic/([^/]+)$" topic ->
-            let topicName = Flume.TopicName.create topic
-            let topic = topicName |> Flume.ensureTopic
+            let topic = Flume.ensureTopic topic
             Log.debug $"Publishing to topic: {topic.path}"
             Flume.pub topic rq.body
             Reply.empty 201
 
         | Get, Regex @"^/sub/([^/]+)$" topic ->
-            let topicName = Flume.TopicName.create topic
-            let topic = topicName |> Flume.ensureTopic
+            let topic = Flume.ensureTopic topic
             Log.debug $"Subscribing to topic: {topic.path}"
             let resumeOffset rq =
                 let value = rq |> Http.header "last-event-id" |> Option.defaultValue "0"

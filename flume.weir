@@ -26,10 +26,11 @@ let init () =
     Dir.create dataDir
     Dir.create topicsDir
 
-let ensureTopic: TopicName -> Topic
+let ensureTopic: string -> Topic
 
-let ensureTopic name =
-    let topic = { name = name; path = $"{name}.jsonl" |> Path.toName |> Path.under topicsDir }
+let ensureTopic topic =
+    let n = TopicName.create topic
+    let topic = { name = n; path = $"{topic}.jsonl" |> Path.toName |> Path.under topicsDir }
     [] |> File.append topic.path
     topic
 

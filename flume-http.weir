@@ -27,11 +27,7 @@ let serve () =
             Log.debug $"Subscribing to topic: {topicName}"
             let topic = topicName |> Flume.ensureTopic
             let resumeOffset rq =
-                let value =
-                    rq.headers
-                    |> Seq.where (fun (k, _) -> Str.toLower k == "last-event-id")
-                    |> Seq.tryLast
-                    |> Option.map snd |> Option.defaultValue "0"
+                let value = rq |> Http.header "last-event-id" |> Option.defaultValue "0"
                 value |> Str.tryToInt |> orFail $"not an offset: {value}" |> Size.bytes
 
             let badRequest reason = Reply.text 400 $"Last-Event-ID: {reason}"
@@ -68,13 +64,8 @@ let serve () =
 
         | _ -> Reply.empty 404
 
-    let withHandleErrors func rq =
-        match func rq |> try result with
-        | Error msg -> Reply.text 400 msg
-        | Ok response -> response
-
     Flume.init ()
 
-    within serve flume bind=env.FLUME_BIND port=env.FLUME_PORT handler=(app |> withHandleErrors)
+    within serve flume bind=env.FLUME_BIND port=env.FLUME_PORT handler=app
         print $"Flume serving at: {flume |> Server.port}"
     until stopped

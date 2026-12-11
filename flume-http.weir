@@ -4,7 +4,7 @@ import "flume.weir"
 
 type ServerEnv = {
     [<Default "loopback">]
-    FLUME_BIND: string
+    FLUME_BIND: ServerBind
     [<Default 7017>]
     FLUME_PORT: int
 }
@@ -16,28 +16,65 @@ let serve () =
     let app rq =
         match rq.method, rq.path with
         | Post, Regex @"^/topic/([^/]+)$" topic ->
-            Log.debug $"Publishing message to: {topic}"
-            let topic = Flume.ensureTopic topic
+            let topicName = Flume.TopicName.create topic
+            Log.debug $"Publishing to topic: {topicName}"
+            let topic = topicName |> Flume.ensureTopic
             Flume.pub topic rq.body
             Reply.empty 201
+
+        | Get, Regex @"^/sub/([^/]+)$" topic ->
+            let topicName = Flume.TopicName.create topic
+            Log.debug $"Subscribing to topic: {topicName}"
+            let topic = topicName |> Flume.ensureTopic
+            let resumeOffset rq =
+                let value =
+                    rq.headers
+                    |> Seq.where (fun (k, _) -> Str.toLower k == "last-event-id")
+                    |> Seq.tryLast
+                    |> Option.map snd |> Option.defaultValue "0"
+                value |> Str.tryToInt |> orFail $"not an offset: {value}" |> Size.bytes
+
+            let badRequest reason = Reply.text 400 $"Last-Event-ID: {reason}"
+            let reply =
+
+                let resumed topic rq =
+                    let offset = resumeOffset rq
+                    let messages = Flume.subResume topic offset |> orFail
+                    messages
+                    |> Seq.map (fun (eventId, msg) -> { id = $"{eventId}"; data = msg |> to json |> Str.join "" })
+
+                match resumed topic rq |> try result with
+                | Ok events -> events |> Reply.events 200
+                | Error error -> badRequest error
+
+            Log.debug $"Subscribed to topic: {topic.path}"
+            reply
+
         | Get, "/health" -> Reply.empty 200
-        | Get, "/" -> 
-            <<<
+        | Get, "/" ->
+            let body = <<<
                 <html>
                     <head>
                         <title>Flume pub/sub v0</title>
-                    <head/>
+                    </head>
                     <body>
                         <h1>Flume pub/sub</h1>
                     </body>
                 </html>
+
+            body
             |> Str.join ""
             |> Reply.html 200
-            
+
         | _ -> Reply.empty 404
+
+    let withHandleErrors func rq =
+        match func rq |> try result with
+        | Error msg -> Reply.text 400 msg
+        | Ok response -> response
 
     Flume.init ()
 
-    within serve flume bind=env.FLUME_BIND port=env.FLUME_PORT handler=app
+    within serve flume bind=env.FLUME_BIND port=env.FLUME_PORT handler=(app |> withHandleErrors)
         print $"Flume serving at: {flume |> Server.port}"
     until stopped

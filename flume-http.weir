@@ -30,16 +30,12 @@ let serve () =
 
             let badRequest reason = Reply.text 400 $"Last-Event-ID: {reason}"
             let reply =
-
-                let resumed topic rq =
-                    let offset = resumeOffset rq
-                    let messages = Flume.subResume topic offset |> orFail
+                match resumeOffset rq |> try result |> Result.bind (Flume.subResume topic) with
+                | Error why -> badRequest why
+                | Ok messages ->
                     messages
                     |> Seq.map (fun (eventId, msg) -> { id = $"{eventId}"; data = msg |> to json |> Str.join "" })
-
-                match resumed topic rq |> try result with
-                | Ok events -> events |> Reply.events 200
-                | Error error -> badRequest error
+                    |> Reply.events 200
 
             Log.debug $"Subscribed to topic: {topic.path}"
             reply

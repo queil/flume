@@ -17,15 +17,15 @@ let serve () =
         match rq.method, rq.path with
         | Post, Regex @"^/topic/([^/]+)$" topic ->
             let topicName = Flume.TopicName.create topic
-            Log.debug $"Publishing to topic: {topicName}"
             let topic = topicName |> Flume.ensureTopic
+            Log.debug $"Publishing to topic: {topic.path}"
             Flume.pub topic rq.body
             Reply.empty 201
 
         | Get, Regex @"^/sub/([^/]+)$" topic ->
             let topicName = Flume.TopicName.create topic
-            Log.debug $"Subscribing to topic: {topicName}"
             let topic = topicName |> Flume.ensureTopic
+            Log.debug $"Subscribing to topic: {topic.path}"
             let resumeOffset rq =
                 let value = rq |> Http.header "last-event-id" |> Option.defaultValue "0"
                 value |> Str.tryToInt |> orFail $"not an offset: {value}" |> Size.bytes

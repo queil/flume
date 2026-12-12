@@ -4,7 +4,7 @@ import "flume.weir"
 
 type ServerEnv = {
     [<Default "loopback">]
-    FLUME_BIND: string
+    FLUME_BIND: ServerBind
     [<Default 7017>]
     FLUME_PORT: int
 }
@@ -16,11 +16,46 @@ let serve () =
     let app rq =
         match rq.method, rq.path with
         | Post, Regex @"^/topic/([^/]+)$" topic ->
-            Log.debug $"Publishing message to: {topic}"
             let topic = Flume.ensureTopic topic
+            Log.debug $"Publishing to topic: {topic.path}"
             Flume.pub topic rq.body
             Reply.empty 201
+
+        | Get, Regex @"^/sub/([^/]+)$" topic ->
+            let topic = Flume.ensureTopic topic
+            Log.debug $"Subscribing to topic: {topic.path}"
+            let resumeOffset rq =
+                let value = rq |> Http.header "last-event-id" |> Option.defaultValue "0"
+                value |> Str.tryToInt |> orFail $"not an offset: {value}" |> Size.bytes
+
+            let badRequest reason = Reply.text 400 $"Last-Event-ID: {reason}"
+            let reply =
+                match resumeOffset rq |> try result |> Result.bind (Flume.subResume topic) with
+                | Error why -> badRequest why
+                | Ok messages ->
+                    messages
+                    |> Seq.map (fun (eventId, msg) -> { id = $"{eventId}"; data = msg |> to json |> Str.join "" })
+                    |> Reply.events 200
+
+            Log.debug $"Subscribed to topic: {topic.path}"
+            reply
+
         | Get, "/health" -> Reply.empty 200
+        | Get, "/" ->
+            let body = <<<
+                <html>
+                    <head>
+                        <title>Flume pub/sub v0</title>
+                    </head>
+                    <body>
+                        <h1>Flume pub/sub</h1>
+                    </body>
+                </html>
+
+            body
+            |> Str.join ""
+            |> Reply.html 200
+
         | _ -> Reply.empty 404
 
     Flume.init ()

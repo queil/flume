@@ -36,7 +36,6 @@ let serve () =
                     messages
                     |> Seq.map (fun (eventId, msg) -> { id = $"{eventId}"; data = msg |> to json |> Str.join "" })
                     |> Reply.events 200
-
             Log.debug $"Subscribed to topic: {topic.path}"
             reply
 
